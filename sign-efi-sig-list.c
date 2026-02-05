@@ -54,8 +54,9 @@ help(const char *progname)
 	       "\t                 produced by -o and complete the creation of the update\n"
 	       "\t-g <guid>        Use <guid> as the signature owner GUID\n"
 	       "\t-c <crt>         <crt> is the file containing the signing certificate in PEM format\n"
-	       "\t-k <key>         <key> is the file containing the key for <crt> in PEM format\n"
-	       "\t-e <engine>      Use openssl engine <engine> for the private key\n"
+	       "\t-k <key>         <key> is the file containing the key for <crt> in PEM format,\n"
+	       "\t                 or an URI to the key for the openssl <provider>\n"
+	       "\t-e <provider>    Use openssl provider <provider> for the private key\n"
 	       );
 }
 

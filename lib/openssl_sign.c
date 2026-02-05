@@ -7,6 +7,8 @@
 #include <openssl/pem.h>
 #include <openssl/err.h>
 #include <openssl/sha.h>
+#include <openssl/provider.h>
+#include <openssl/store.h>
 #include <openssl/engine.h>
 
 #include <openssl_sign.h>
@@ -112,15 +114,23 @@ static EVP_PKEY *
 read_engine_private_key(char *engine, char *keyfile)
 {
 	UI_METHOD *ui;
-	ENGINE *e;
 	EVP_PKEY *pkey = NULL;
+	OSSL_PROVIDER *default_provider = NULL, *user_provider = NULL;
+	OSSL_STORE_CTX *ctx = NULL;
+	OSSL_STORE_INFO *info = NULL;
 
-	ENGINE_load_builtin_engines();
-	e = ENGINE_by_id(engine);
-
-	if (!e) {
-		fprintf(stderr, "Failed to load engine: %s\n", engine);
+	default_provider = OSSL_PROVIDER_load(NULL, "default");
+	if (!default_provider) {
+		fprintf(stderr, "Failed to load default provider\n");
 		ERR_print_errors_fp(stderr);
+		return NULL;
+	}
+
+	user_provider = OSSL_PROVIDER_load(NULL, engine);
+	if (!user_provider) {
+		fprintf(stderr, "Failed to load provider: %s\n", engine);
+		ERR_print_errors_fp(stderr);
+		OSSL_PROVIDER_unload(default_provider);
 		return NULL;
 	}
 
@@ -128,21 +138,43 @@ read_engine_private_key(char *engine, char *keyfile)
 	if (!ui) {
 		fprintf(stderr, "Failed to create UI method\n");
 		ERR_print_errors_fp(stderr);
-		goto out_free;
+		OSSL_PROVIDER_unload(user_provider);
+		OSSL_PROVIDER_unload(default_provider);
+		return NULL;
 	}
 	UI_method_set_reader(ui, ui_read);
 
-	if (!ENGINE_init(e)) {
-		fprintf(stderr, "Failed to initialize engine %s\n", engine);
+	ctx = OSSL_STORE_open(keyfile, ui, NULL, NULL, NULL);
+	if(!ctx) {
+		fprintf(stderr, "Failed to initialize store with uri: %s\n", keyfile);
 		ERR_print_errors_fp(stderr);
-		goto out_free;
+		UI_destroy_method(ui);
+		OSSL_PROVIDER_unload(user_provider);
+		OSSL_PROVIDER_unload(default_provider);
+		return NULL;
 	}
 
-	pkey = ENGINE_load_private_key(e, keyfile, ui, NULL);
-	ENGINE_finish(e);
+	while ((info = OSSL_STORE_load(ctx)) != NULL) {
+		if (OSSL_STORE_INFO_get_type(info) == OSSL_STORE_INFO_PKEY) {
+			pkey = OSSL_STORE_INFO_get1_PKEY(info);
+			OSSL_STORE_INFO_free(info);
+			break;
+		}
+		OSSL_STORE_INFO_free(info);
+	}
+	OSSL_STORE_close(ctx);
 
- out_free:
-	ENGINE_free(e);
+	if(!pkey) {
+		fprintf(stderr, "Could not find key at uri: %s", keyfile);
+		UI_destroy_method(ui);
+		OSSL_PROVIDER_unload(user_provider);
+		OSSL_PROVIDER_unload(default_provider);
+		return NULL;
+	}
+
+	UI_destroy_method(ui);
+	OSSL_PROVIDER_unload(user_provider);
+	OSSL_PROVIDER_unload(default_provider);
 	return pkey;
 }
 
